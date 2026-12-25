@@ -64,6 +64,7 @@ python3 -m iqmharness info game/progs/player.iqm
 - `max_weight_jump` (and `weight_jump_ratio`): catches abrupt single-edge skinning discontinuities
 - `layers`: `[{inner, outer, margin, max_depth, max_penetrating}]` to catch cloth/skin poke-through
 - `disjoint_groups`: `[(glob_a, glob_b)]` to detect self-intersection between limb or hand subtrees
+- [`pose_checks` and `transitions`](docs/motion.md) for landmark measurements and clip joins
 - `clips` / `max_step_deg` / `max_step_dist`: checks frame-to-frame continuity and looping wrap seams
 - `max_p95_luma`, `uv_gutter`: checks diffuse albedo headroom and UV-island edge bleed in TGA/PNG skins
 

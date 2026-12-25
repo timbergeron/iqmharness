@@ -11,6 +11,7 @@ from .checks import (check_disjoint_groups, check_joint_limits, check_layers, ch
 from .format import LIMITS, encode, loads
 from .materials import image_info, resolve
 from .math3 import cross, dot, sub
+from .motion import check_poses
 from .skin import CULL_JOINT, deform, matrices
 
 DEFAULTS = dict(triangle_budget=60000, max_folded=.01)
@@ -60,6 +61,7 @@ def check(model, asset_root=None, contract=None, poses=24):
         check_textures(model, resolved_paths, cull, contract, issue)
 
     check_weight_jumps(model, cull, contract, issue)
+    motion = check_poses(model, contract, issue)
     check_motion(model, cull, contract, issue)
 
     checked = choose_poses(len(model.frames), poses)
@@ -130,7 +132,7 @@ def check(model, asset_root=None, contract=None, poses=24):
                 bytes=model.bytes, vertices=model.vertices, triangles=model.triangles, frames=len(model.frames),
                 joints=len(model.joints), poses_checked=len(checked), dimensions=[round(d, 4) for d in dimensions],
                 meshes=[dict(name=m.name, vertices=len(m.positions), triangles=len(m.triangles), skins=m.skins)
-                        for m in model.meshes], textures=textures, issues=issues)
+                        for m in model.meshes], textures=textures, issues=issues, **motion)
 
 
 def inspect(path, asset_root=None, contract=None, poses=24):

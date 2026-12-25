@@ -430,6 +430,8 @@ def check_motion(model, cull, contract, issue):
         cname = clip.get("name", f"clip@{start}")
         c_deg = clip.get("max_step_deg", max_deg)
         c_dist = clip.get("max_step_dist", max_dist)
+        if c_deg is None and c_dist is None and not clip.get("loop"):
+            continue
         usual_deg, usual_dist = 0.0, 0.0
         for f in range(start, start+count-1):
             deg, deg_j, dist, dist_j = step_delta(f, f+1)
