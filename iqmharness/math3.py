@@ -107,3 +107,30 @@ def slerp(a, b, t):
 
 def determinant(m):
     return dot(m[0], cross(m[1], m[2]))
+
+
+def rotation_angle(m):
+    """Total rotation angle of a proper rotation matrix, in degrees [0, 180]."""
+    _, _, _, w = quaternion(m)
+    return 2.0*math.degrees(math.acos(min(1.0, max(-1.0, abs(w)))))
+
+
+def swing_twist(m, axis):
+    """Decompose a rotation into (swing_degrees, twist_degrees) about ``axis``.
+
+    Twist is the signed rotation around ``axis`` in [-180, 180]; swing is the
+    remaining non-negative bend angle in [0, 180].
+    """
+    ax = unit(axis)
+    qx, qy, qz, qw = quaternion(m)
+    proj = qx*ax[0]+qy*ax[1]+qz*ax[2]
+    tx, ty, tz, tw = ax[0]*proj, ax[1]*proj, ax[2]*proj, qw
+    tlen = math.sqrt(tx*tx+ty*ty+tz*tz+tw*tw)
+    if tlen < 1e-12:
+        return rotation_angle(m), 0.0
+    tx, ty, tz, tw = tx/tlen, ty/tlen, tz/tlen, tw/tlen
+    twist_deg = 2.0*math.degrees(math.atan2(tx*ax[0]+ty*ax[1]+tz*ax[2], tw))
+    twist_deg = (twist_deg+180.0) % 360.0-180.0
+    # q_swing = q * conj(q_twist); its scalar part is dot(q, q_twist).
+    sw = min(1.0, max(-1.0, abs(qx*tx+qy*ty+qz*tz+qw*tw)))
+    return 2.0*math.degrees(math.acos(sw)), twist_deg

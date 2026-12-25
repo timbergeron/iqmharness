@@ -40,7 +40,9 @@ def main(argv=None):
         print(f"{'PASS' if passed else 'FAIL'} {args.model}: {report['joints']} joints, {report['frames']} poses "
               f"({report['poses_checked']} checked), {report['triangles']} triangles, {report['bytes']} bytes")
         for i in report["issues"]:
-            print(f"  {i['severity']}: {i['code']}: {i['message']} {i.get('mesh', i.get('joint', ''))}")
+            where = " ".join(str(v) for v in (i.get("mesh", i.get("joint", i.get("material", ""))),
+                                              i.get("frame_name", i.get("frame", ""))) if v != "")
+            print(f"  {i['severity']}: {i['code']}: {i['message']}" + (f" [{where}]" if where else ""))
         return 0 if passed else 1
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"iqmharness: {error}", file=sys.stderr)

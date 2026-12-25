@@ -9,8 +9,9 @@ import unittest
 
 from iqmharness.cli import main
 from iqmharness.format import FIELDS, HEADER, FormatError, Frame, Joint, Mesh, Model, encode, loads, quantize_weights
-from iqmharness.materials import write_tga
-from iqmharness.math3 import IDENTITY, REST, apply, concat, dot, invert, quaternion, rotation, slerp, sub
+from iqmharness.materials import read_rgba, write_tga
+from iqmharness.math3 import (IDENTITY, REST, apply, concat, dot, invert, quaternion, rotation, rotation_angle,
+                              slerp, sub, swing_twist)
 from iqmharness.quality import check, export
 from iqmharness.skin import CULL_JOINT, add_cull_bounds, deform, halfway, matrices, reduce_weights, route_weights
 
@@ -238,6 +239,151 @@ class Quality(unittest.TestCase):
         a, b, c = (mesh.positions[i] for i in mesh.triangles[0])
         from iqmharness.math3 import cross
         self.assertLess(dot(cross(sub(b, a), sub(c, a)), mesh.normals[mesh.triangles[0][0]]), 0)
+
+    def test_folded_diagnostics_include_frame_name_and_dominant_joints(self):
+        model = limb(poses=3)
+        model.meshes[0].triangles = [(a, c, b) for a, b, c in model.meshes[0].triangles]
+        folded = [i for i in check(model, poses=None)["issues"] if i["code"] == "geometry.folded"]
+        self.assertTrue(folded)
+        self.assertEqual(folded[0]["frame_name"], "bend000")
+        self.assertTrue(set(folded[0]["joints"]) & {"upper", "lower"})
+
+    def test_joint_limits_decompose_swing_and_twist(self):
+        bend, twist = swing_twist(turn(40, 1), (0, 0, 1))
+        self.assertAlmostEqual(bend, 40.0, places=4)
+        self.assertAlmostEqual(twist, 0.0, places=4)
+        bend, twist = swing_twist(turn(-55, 2), (0, 0, 1))
+        self.assertAlmostEqual(bend, 0.0, places=4)
+        self.assertAlmostEqual(twist, -55.0, places=4)
+        self.assertAlmostEqual(rotation_angle(turn(72, 0)), 72.0, places=4)
+
+        model = add_cull_bounds(limb(poses=5, bend=90, helper=True))
+        # Passes under a 95 deg bend limit, fails under a 45 deg limit.
+        ok = check(model, contract=dict(joint_limits={"lower": dict(max_bend=95, max_twist=15)}), poses=None)
+        self.assertNotIn("skeleton.bend", {i["code"] for i in ok["issues"]})
+        bad = check(model, contract=dict(joint_limits={"lower": dict(max_bend=45, max_twist=15)}), poses=None)
+        bends = [i for i in bad["issues"] if i["code"] == "skeleton.bend"]
+        self.assertTrue(bends)
+        self.assertEqual(bends[0]["joint"], "lower")
+        self.assertGreater(bends[-1]["degrees"], 85)
+
+        # Twist violation about the bone axis (Z).
+        twisted = limb(poses=2, bend=0, helper=True)
+        r = turn(80, 2)
+        twisted.frames[1].pose[1] = concat((r, (0, 0, 0)), twisted.joints[1].bind)
+        twisted.frames[1].pose[2] = concat(halfway(REST, (r, (0, 0, 0)), (0, 0, 10)), twisted.joints[2].bind)
+        rep = check(add_cull_bounds(twisted),
+                    contract=dict(joint_limits={"lower": dict(max_bend=20, max_twist=45)}), poses=None)
+        self.assertIn("skeleton.twist", {i["code"] for i in rep["issues"]})
+        self.assertNotIn("skeleton.bend", {i["code"] for i in rep["issues"]})
+
+    def test_weight_jump_catches_unblended_seam(self):
+        smooth = add_cull_bounds(limb(poses=2, bend=0, helper=True))
+        self.assertNotIn("skin.jump", {i["code"] for i in check(smooth, contract=dict(max_weight_jump=1.2))["issues"]})
+        # Force an abrupt 1.0 -> 0.0 seam across one ring.
+        hard = limb(poses=2, bend=0)
+        for idx, p in enumerate(hard.meshes[0].positions):
+            hard.meshes[0].weights[idx] = {0: 1.0} if p[2] < 10 else {1: 1.0}
+        issues = [i for i in check(add_cull_bounds(hard), contract=dict(max_weight_jump=1.2))["issues"]
+                  if i["code"] == "skin.jump"]
+        self.assertEqual(len(issues), 1)
+        self.assertAlmostEqual(issues[0]["max_jump"], 2.0, places=2)
+
+    def test_layer_penetration_detects_inner_poking_through_outer(self):
+        def tube_mesh(name, radius, bulge=0.0):
+            m = Mesh(name, ["progs/limb"])
+            sides, rings = 12, 11
+            for ring in range(rings):
+                z = ring*2.0
+                r = radius + (bulge if 3 <= ring <= 7 else 0.0)
+                for side in range(sides):
+                    a = math.tau*side/sides
+                    m.positions.append((r*math.cos(a), r*math.sin(a), z))
+                    m.normals.append((math.cos(a), math.sin(a), 0))
+                    m.uv.append((side/sides, ring/(rings-1)))
+                    m.weights.append({0: 1.0})
+            for ring in range(rings-1):
+                for side in range(sides):
+                    a, b = ring*sides+side, ring*sides+(side+1) % sides
+                    m.triangles += [(a, a+sides, b), (b, a+sides, b+sides)]
+            return m
+        clean = Model([Joint("root")], [tube_mesh("body", 2.0), tube_mesh("kit", 2.4)], [Frame("f0", [REST])])
+        rep_ok = check(clean, contract=dict(layers=[dict(inner="body", outer="kit", margin=1.5)]), poses=None)
+        self.assertNotIn("geometry.penetration", {i["code"] for i in rep_ok["issues"]})
+        poked = Model([Joint("root")], [tube_mesh("body", 2.0, bulge=0.7), tube_mesh("kit", 2.4)], [Frame("f0", [REST])])
+        rep_bad = check(poked, contract=dict(layers=[dict(inner="body", outer="kit", margin=1.5)]), poses=None)
+        self.assertIn("geometry.penetration", {i["code"] for i in rep_bad["issues"]})
+
+    def test_disjoint_groups_detects_hand_overlap(self):
+        def quad_mesh(offset_x):
+            m = Mesh("hands", ["progs/limb"])
+            # Two squares in XY plane at z=0, weighted to hand.L (0) and hand.R (1).
+            for j, ox in ((0, -offset_x), (1, offset_x)):
+                base = len(m.positions)
+                for x, y, z in ((ox-1, -1, 0), (ox+1, -1, 0), (ox+1, 1, 0), (ox-1, 1, 0)):
+                    m.positions.append((x, y, z))
+                    m.normals.append((0, 0, 1))
+                    m.uv.append((0.5, 0.5))
+                    m.weights.append({j: 1.0})
+                m.triangles += [(base, base+2, base+1), (base, base+3, base+2)]
+            # Tilt second quad in Z so edges pierce each other when overlapping.
+            m.positions[4] = (offset_x-1, -1, -0.5)
+            m.positions[5] = (offset_x+1, -1, 0.5)
+            m.positions[6] = (offset_x+1, 1, 0.5)
+            m.positions[7] = (offset_x-1, 1, -0.5)
+            return m
+        joints = [Joint("hand.L"), Joint("hand.R")]
+        separated = Model(joints, [quad_mesh(2.0)], [Frame("f0", [REST, REST])])
+        crossing = Model(joints, [quad_mesh(0.2)], [Frame("f0", [REST, REST])])
+        contract = dict(disjoint_groups=[("hand.L", "hand.R")])
+        self.assertNotIn("geometry.overlap", {i["code"] for i in check(separated, contract=contract)["issues"]})
+        self.assertIn("geometry.overlap", {i["code"] for i in check(crossing, contract=contract)["issues"]})
+
+    def test_motion_jump_and_loop_seam_checks(self):
+        smooth = add_cull_bounds(limb(poses=8, bend=70, helper=True))
+        # Make it a smooth loop: 0 -> 35 -> 0.
+        for i in range(8):
+            angle = 35.0*math.sin(math.tau*i/8)
+            r = turn(angle)
+            pivot = (0, 0, 10)
+            lower = (r, sub(pivot, apply((r, (0, 0, 0)), pivot)))
+            smooth.frames[i].pose[:3] = [REST, concat(lower, smooth.joints[1].bind),
+                                         concat(halfway(REST, lower, pivot), smooth.joints[2].bind)]
+        clips = [dict(name="wave", start=0, count=8, loop=True, max_step_deg=35)]
+        self.assertEqual([i for i in check(smooth, contract=dict(clips=clips), poses=1)["issues"]
+                          if i["code"].startswith("motion.")], [])
+        # Break the loop end so last -> first jumps sharply.
+        broken = add_cull_bounds(limb(poses=8, bend=90, helper=True))
+        codes = {i["code"] for i in check(broken, contract=dict(clips=clips), poses=1)["issues"]}
+        self.assertIn("motion.loop", codes)
+        # Single-frame spike exceeds max_step_deg.
+        clips_tight = [dict(name="wave", start=0, count=8, loop=False, max_step_deg=5)]
+        codes_jump = {i["code"] for i in check(broken, contract=dict(clips=clips_tight), poses=1)["issues"]}
+        self.assertIn("motion.jump", codes_jump)
+
+    def test_texture_headroom_gutter_and_png_decoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Overbright texture (> 225 luma) triggers texture.headroom.
+            write_tga(root/"progs/limb.tga", 8, 8, bytes((250, 250, 250, 255))*64)
+            write_tga(root/"progs/limb_away.tga", 8, 8, bytes((150, 150, 150, 255))*64)
+            w, h, rgba = read_rgba(root/"progs/limb.tga")
+            self.assertEqual((w, h, rgba[:4]), (8, 8, b"\xfa\xfa\xfa\xff"))
+            model = add_cull_bounds(limb(poses=2, bend=0, helper=True))
+            rep = check(model, root, contract=dict(max_p95_luma=225), poses=1)
+            headroom = [i for i in rep["issues"] if i["code"] == "texture.headroom"]
+            self.assertEqual([i["material"] for i in headroom], ["progs/limb"])
+            # Sharp black/white split inside texture triggers texture.gutter.
+            split = bytearray()
+            for y in range(16):
+                for x in range(16):
+                    c = 220 if (x+y) % 2 == 0 else 20
+                    split += bytes((c, c, c, 255))
+            write_tga(root/"progs/limb.tga", 16, 16, bytes(split))
+            write_tga(root/"progs/limb_away.tga", 16, 16, bytes((150, 150, 150, 255))*256)
+            rep_g = check(model, root, contract=dict(uv_gutter=dict(radius=1, max_diff=60, max_bleed=0.05)), poses=1)
+            gutter = [i for i in rep_g["issues"] if i["code"] == "texture.gutter"]
+            self.assertEqual([i["material"] for i in gutter], ["progs/limb"])
 
 
 if __name__ == "__main__":

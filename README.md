@@ -57,8 +57,15 @@ python3 -m iqmharness check game/progs/player.iqm --asset-root game --strict --a
 python3 -m iqmharness info game/progs/player.iqm
 ```
 
-`check` also accepts `--contract FILE`, a JSON object with any of `frames`,
-`skins`, `dimensions`, `dimension_tolerance`, `triangle_budget`, `max_folded`.
+`check` also accepts `--contract FILE`, a JSON object with any of:
+
+- `frames`, `skins`, `dimensions`, `dimension_tolerance`, `triangle_budget`, `max_folded`
+- `joint_limits`: `{glob: {max_angle, max_bend, max_twist, axis}}` for parent–child swing/twist limits
+- `max_weight_jump` (and `weight_jump_ratio`): catches abrupt single-edge skinning discontinuities
+- `layers`: `[{inner, outer, margin, max_depth, max_penetrating}]` to catch cloth/skin poke-through
+- `disjoint_groups`: `[(glob_a, glob_b)]` to detect self-intersection between limb or hand subtrees
+- `clips` / `max_step_deg` / `max_step_dist`: checks frame-to-frame continuity and looping wrap seams
+- `max_p95_luma`, `uv_gutter`: checks diffuse albedo headroom and UV-island edge bleed in TGA/PNG skins
 
 Read [the QSS-M limits](docs/qssm-limits.md) before planning a skeleton.
 
