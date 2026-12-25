@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iqmharness"
+version = "0.1.0"
+description = "Skeletal IQM authoring and validation for QSS-M"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "GPL-2.0-or-later"}
+authors = [{name = "timbergeron"}]
+dependencies = []
+
+[project.scripts]
+iqmharness = "iqmharness.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["iqmharness*"]

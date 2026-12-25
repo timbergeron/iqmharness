@@ -1,0 +1,76 @@
+# iqmharness
+
+Write and check skeletal **IQM** models for the QSS-M Quake engine. Pure
+Python 3.10+, no dependencies. It is the skeletal companion to
+[`md3harness`](https://github.com/timbergeron/md3harness), which covers sampled
+vertex animation.
+
+A skeletal model stores its mesh once and animates joints. The first model made
+with this tool, a volleyball athlete with 389 poses, needs a few megabytes; the
+same athlete took 66 MB per kit as an MD3.
+
+## What it does
+
+- **Exports deterministically.** The same model always gives the same bytes.
+- **Keeps frame numbers.** Every pose becomes its own one-frame animation, so
+  `self.frame = 120` in QuakeC selects pose 120, as it does for MDL and MD3.
+- **Supports several skins per model** through `FTE_SKINS`, selected by
+  `self.skin`. Team kits can share one mesh.
+- **Fixes culling.** QSS-M culls with bind-pose bounds; `add_cull_bounds` makes
+  them enclose the whole animation library.
+- **Keeps joints round.** `halfway` and `route_weights` add helper joints that
+  hide the volume loss of linear skinning.
+- **Checks the exported bytes.** It re-reads the file, skins it the way the
+  shader does and looks for inverted faces, escaped bounds, missing textures
+  and skeletons too large for the GPU path. A rejected export never replaces a
+  good file.
+
+## Install
+
+```sh
+python3 -m pip install -e .
+```
+
+A project may also keep this checkout beside its own and add it to `sys.path`.
+
+## Use
+
+```python
+from iqmharness.format import Frame, Joint, Mesh, Model
+from iqmharness.math3 import REST
+from iqmharness.quality import export
+from iqmharness.skin import add_cull_bounds
+
+joints = [Joint("root"), Joint("arm", 0, bind_transform)]
+mesh = Mesh("body", ["progs/player", "progs/player_away"],
+            positions, normals, uv, weights, triangles)   # weights: {joint: w}
+frames = [Frame("idle000", [REST, arm_transform])]        # absolute transforms
+model = add_cull_bounds(Model(joints, [mesh], frames))
+export(model, "game/progs/player.iqm", asset_root="game")
+```
+
+A transform is `(rotation, translation)`, where the rotation is three **rows**.
+Faces wind clockwise seen from outside. Material paths omit the extension.
+
+```sh
+python3 -m iqmharness check game/progs/player.iqm --asset-root game --strict --all-poses
+python3 -m iqmharness info game/progs/player.iqm
+```
+
+`check` also accepts `--contract FILE`, a JSON object with any of `frames`,
+`skins`, `dimensions`, `dimension_tolerance`, `triangle_budget`, `max_folded`.
+
+Read [the QSS-M limits](docs/qssm-limits.md) before planning a skeleton.
+
+## Test
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+## Scope
+
+The reader accepts files laid out as this tool writes them: skinned, with one
+animation per pose. It is not a general IQM importer.
+
+GPL-2.0-or-later. See [LICENSE](LICENSE).
