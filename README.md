@@ -5,9 +5,10 @@ Python 3.10+, no dependencies. It is the skeletal companion to
 [`md3harness`](https://github.com/timbergeron/md3harness), which covers sampled
 vertex animation.
 
-A skeletal model stores its mesh once and animates joints. The first model made
-with this tool, a volleyball athlete with 389 poses, needs a few megabytes; the
-same athlete took 66 MB per kit as an MD3.
+A skeletal model stores its mesh once and animates joints. The
+[beach volleyball athlete](https://github.com/timbergeron/quake-beach-volleyball/blob/56d727dcaefbf232fdb886f6efa8a50bd82a318b/docs/model-detail.md)
+fits 992 poses and four kit choices in a 2.5 MB IQM per handedness. The earlier
+389-pose MD3 used 66 MB per kit. Both figures exclude textures.
 
 ## What it does
 
@@ -64,7 +65,7 @@ python3 -m iqmharness info game/progs/player.iqm
 - `max_weight_jump` (and `weight_jump_ratio`): catches abrupt single-edge skinning discontinuities
 - `layers`: `[{inner, outer, margin, max_depth, max_penetrating}]` to catch cloth/skin poke-through
 - `disjoint_groups`: `[(glob_a, glob_b)]` to detect self-intersection between limb or hand subtrees
-- [`pose_checks` and `transitions`](docs/motion.md) for landmark measurements and clip joins
+- [`pose_checks`, `plant_checks` and `transitions`](docs/motion.md) for landmark measurements, foot drift and clip joins at any sample
 - `clips` / `max_step_deg` / `max_step_dist`: checks frame-to-frame continuity and looping wrap seams
 - `max_p95_luma`, `uv_gutter`: checks diffuse albedo headroom and UV-island edge bleed in TGA/PNG skins
 

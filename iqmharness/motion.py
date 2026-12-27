@@ -35,15 +35,54 @@ def _limit(rule, key):
     return value
 
 
+def _index(rule, key, frames, default):
+    i = rule.get(key, default)
+    if type(i) is not int or not 0 <= i < len(frames):
+        raise ValueError(f"Invalid {key} {i!r} for {len(frames)} frames")
+    return i
+
+
+def check_plants(model, plants, clips, loops, issue):
+    """Measure drift from touchdown after adding entity travel at each sample."""
+    samples = 0
+    for rule in plants:
+        name, clip = rule["name"], rule["clip"]
+        frames = clips[clip]
+        first = _index(rule, "first", frames, 0)
+        last = _index(rule, "last", frames, len(frames)-1)
+        if first == last or (first > last and clip not in loops):
+            raise ValueError(f"{name}: invalid plant range in {clip}")
+        step = _vector(rule["step"])
+        limit = _limit(rule, "max_drift")
+        if limit < 0:
+            raise ValueError(f"{name}: max_drift must be nonnegative")
+        point = _landmark(model, rule["point"])
+        anchor = point(frames[first])
+        # Keep accumulating travel when the pose index wraps to zero.
+        count = (last-first) % len(frames) + 1
+        samples += count
+        for i in range(1, count):
+            f = frames[(first+i) % len(frames)]
+            world = tuple(x+i*d for x, d in zip(point(f), step))
+            drift = math.dist(anchor, world)
+            if drift > limit:
+                issue("error", "motion.plant",
+                      f"{name} in {clip} frame {f}: drift {drift:.4f} exceeds {limit}",
+                      rule=name, clip=clip, anchor_frame=frames[first], frame=f,
+                      frame_name=_frame_name(model, f), drift=round(drift, 6))
+    return samples
+
+
 def check_poses(model, contract, issue):
     """Run every requested frame, independent of mesh sampling density."""
     checks = contract.get("pose_checks", [])
     joins = contract.get("transitions", [])
-    if not isinstance(checks, (list, tuple)) or not isinstance(joins, (list, tuple)):
-        raise ValueError("pose_checks and transitions must be lists")
-    if not checks and not joins:
+    plants = contract.get("plant_checks", [])
+    if not all(isinstance(group, (list, tuple)) for group in (checks, joins, plants)):
+        raise ValueError("pose_checks, transitions and plant_checks must be lists")
+    if not checks and not joins and not plants:
         return {}
-    clips = {}
+    clips, loops = {}, set()
     for clip in contract["clips"]:
         name, start, count = clip["name"], clip["start"], clip["count"]
         if not name or name in clips:
@@ -52,12 +91,15 @@ def check_poses(model, contract, issue):
                 start >= 0 and count > 0 and start+count <= len(model.frames)):
             raise ValueError(f"Invalid range for clip {name!r}")
         clips[name] = range(start, start+count)
+        if clip.get("loop") is True:
+            loops.add(name)
     measurements = 0
     for rule in checks:
         name, clip = rule["name"], rule["clip"]
         frames = clips[clip]
-        first, last = rule.get("first", 0), rule.get("last", len(frames)-1)
-        if not (isinstance(first, int) and isinstance(last, int) and 0 <= first <= last < len(frames)):
+        first = _index(rule, "first", frames, 0)
+        last = _index(rule, "last", frames, len(frames)-1)
+        if first > last:
             raise ValueError(f"{name}: invalid frame range in {clip}")
         low = _limit(rule, "min") if "min" in rule else -math.inf
         high = _limit(rule, "max") if "max" in rule else math.inf
@@ -83,7 +125,9 @@ def check_poses(model, contract, issue):
                       value=round(value, 6), **where)
     for rule in joins:
         source, target = rule["from"], rule["to"]
-        a, b = clips[source][-1], clips[target][0]
+        before, after = clips[source], clips[target]
+        a = before[_index(rule, "from_frame", before, len(before)-1)]
+        b = after[_index(rule, "to_frame", after, 0)]
         distance, degrees = _limit(rule, "max_dist"), _limit(rule, "max_deg")
         if min(distance, degrees) < 0:
             raise ValueError("transition limits must be nonnegative")
@@ -100,7 +144,10 @@ def check_poses(model, contract, issue):
                       f"{source} -> {target}: {detail} {kind} {value:.4f} exceeds {limit}",
                       source=source, clip=target, previous_frame=a, frame=b, frame_name=_frame_name(model, b),
                       landmark=detail, **{kind: round(value, 6)})
-    return dict(motion_checks=dict(rules=len(checks), measurements=measurements, transitions=len(joins)))
+    counts = dict(rules=len(checks), measurements=measurements, transitions=len(joins))
+    if plants:
+        counts.update(plants=len(plants), plant_samples=check_plants(model, plants, clips, loops, issue))
+    return dict(motion_checks=counts)
 
 
 def _frame_name(model, number):

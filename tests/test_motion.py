@@ -57,3 +57,42 @@ class Motion(unittest.TestCase):
                 check(self.model, contract=dict(clips=self.clips, pose_checks=[dict(rule, **change)]))
         with self.assertRaises(ValueError):
             check(self.model, contract=dict(clips=self.clips*2, transitions=[self.join]))
+
+    def test_plant_tracks_travel_across_wrap_and_catches_interior_slip(self):
+        clip = dict(name="shuffle", start=1, count=4, loop=True)
+        plant = dict(name="push", clip="shuffle", point=self.tip,
+                     first=2, last=1, step=[0, 1, 0], max_drift=.02)
+        contract = dict(clips=[clip], plant_checks=[plant])
+        for i, f in enumerate((3, 4, 1, 2)):
+            self.model.frames[f].pose[1] = (IDENTITY, (0, -i, 10))
+        report = check(loads(encode(self.model)), contract=contract, poses=0)
+        self.assertTrue(report["passed"], report["issues"])
+        self.assertEqual(report["motion_checks"]["plant_samples"], 4)
+        self.model.frames[1].pose[1] = (turn(90), (0, -2, 10))
+        report = check(loads(encode(self.model)), contract=contract, poses=0)
+        slip, = [i for i in report["issues"] if i["code"] == "motion.plant"]
+        self.assertEqual((slip["rule"], slip["anchor_frame"], slip["frame"]), ("push", 3, 1))
+        self.assertGreater(slip["drift"], .9)
+
+    def test_interior_transition_uses_clip_relative_indices(self):
+        self.model.frames[1].pose[1] = (IDENTITY, (1, 0, 10))
+        self.model.frames[4].pose[1] = self.model.frames[1].pose[1]
+        join = dict(self.join, from_frame=1, to_frame=1)
+        contract = dict(clips=[self.clips[0], dict(name="hold", start=3, count=2)], transitions=[join])
+        self.assertTrue(check(loads(encode(self.model)), contract=contract, poses=0)["passed"])
+        join["to_frame"] = 0
+        report = check(loads(encode(self.model)), contract=contract, poses=0)
+        seam, = [i for i in report["issues"] if i["code"] == "motion.transition"]
+        self.assertEqual((seam["previous_frame"], seam["frame"]), (1, 3))
+        for change in (dict(from_frame=-1), dict(to_frame=2), dict(from_frame=.5)):
+            contract["transitions"] = [dict(join, **change)]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check(loads(encode(self.model)), contract=contract, poses=0)
+
+    def test_invalid_plants(self):
+        plant = dict(name="support", clip="reach", point=self.tip, step=[1, 0, 0], max_drift=.05)
+        for change in (dict(first=2, last=0), dict(first=1, last=1), dict(first=-1), dict(last=3),
+                       dict(step=[0, 1]), dict(step=[0, 0, float("nan")]), dict(max_drift=-1)):
+            contract = dict(clips=self.clips, plant_checks=[dict(plant, **change)])
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check(loads(encode(self.model)), contract=contract, poses=0)
