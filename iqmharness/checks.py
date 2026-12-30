@@ -6,6 +6,7 @@ import math
 
 from .materials import read_rgba
 from .math3 import cross, dot, rotation_angle, rotation_product, sub, swing_twist, transpose, unit
+from .skin import deform, matrices
 
 
 def _frame_name(model, number):
@@ -461,6 +462,38 @@ def check_motion(model, cull, contract, issue):
                       f"Looping clip '{cname}' translates {dist:.2f} at wrap (usual max {usual_dist:.2f})",
                       clip=cname, joint=names[dist_j], frame=start+count-1,
                       frame_name=_frame_name(model, start+count-1), distance=round(dist, 3))
+
+
+def check_sizes(model, cull, contract, issue):
+    """Measure drawn extents in chosen poses. The bind pose often stands taller than the game's idle."""
+    names, results, posed = [f.name for f in model.frames], [], {}
+    for rule in contract["size_checks"]:
+        name, frame = rule["name"], rule["frame"]
+        if isinstance(frame, str) and frame != "bind":
+            frame = names.index(frame)
+        if frame != "bind" and (type(frame) is not int or not 0 <= frame < len(names)):
+            raise ValueError(f"{name}: invalid frame {frame!r}")
+        low, high = rule.get("min", -math.inf), rule.get("max", math.inf)
+        if not low <= high or not any(math.isfinite(rule.get(k, math.inf)) for k in ("min", "max")):
+            raise ValueError(f"{name}: expected min and/or max in ascending order")
+        length = math.hypot(*rule["axis"])
+        if len(rule["axis"]) != 3 or not math.isfinite(length) or length < 1e-9:
+            raise ValueError(f"{name}: axis must be three finite numbers, not all zero")
+        if frame not in posed:
+            transforms = None if frame == "bind" else matrices(model, frame)
+            posed[frame] = [m.positions if transforms is None else deform(m, transforms)[0] for m in model.meshes]
+        along = [dot(p, rule["axis"])/length for mesh, points in zip(model.meshes, posed[frame])
+                 if any(fnmatch(mesh.name, g) for g in rule.get("meshes", ["*"]))
+                 for p, w in zip(points, mesh.weights) if cull not in w]
+        if not along:
+            raise ValueError(f"{name}: no drawn vertices match")
+        size = max(along)-min(along)
+        label = frame if frame == "bind" else names[frame]
+        results.append(dict(name=name, frame_name=label, size=round(size, 4)))
+        if not low <= size <= high:
+            issue("error", "scale.pose", f"{name} in {label}: {size:.4f} outside [{low}, {high}]",
+                  rule=name, frame_name=label, value=round(size, 6))
+    return results
 
 
 def check_textures(model, resolved_paths, cull, contract, issue):

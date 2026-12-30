@@ -403,6 +403,22 @@ class Quality(unittest.TestCase):
             gutter = [i for i in rep_g["issues"] if i["code"] == "texture.gutter"]
             self.assertEqual([i["material"] for i in gutter], ["progs/limb"])
 
+    def test_size_checks_measure_the_chosen_pose_and_not_just_the_bind_mesh(self):
+        # A 20-unit tube bent 90 degrees in its last pose, like an athlete who never stands upright.
+        model = loads(encode(add_cull_bounds(limb(poses=5, bend=90))))
+        rule = dict(name="height", axis=[0, 0, 2])
+        report = check(model, contract=dict(dimensions=[4, 4, 20], size_checks=[
+            dict(rule, frame="bind", min=19.9, max=20.1), dict(rule, frame="bend004", min=19.9, max=20.1),
+            dict(rule, frame=4, max=15, meshes=["lim*"])]), poses=1)
+        issue, = [i for i in report["issues"] if i["code"].startswith("scale")]
+        self.assertEqual((issue["code"], issue["frame_name"]), ("scale.pose", "bend004"))
+        self.assertLess(issue["value"], 15)
+        self.assertEqual([s["frame_name"] for s in report["sizes"]], ["bind", "bend004", "bend004"])
+        for change in (dict(frame=5), dict(frame="missing"), dict(axis=[0, 0, 0]), dict(max=1), dict(min=float("nan")),
+                       dict(meshes=["other"])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check(model, contract=dict(size_checks=[{**rule, "frame": "bind", "min": 19, **change}]))
+
 
 if __name__ == "__main__":
     unittest.main()

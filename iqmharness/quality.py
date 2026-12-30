@@ -6,8 +6,8 @@ import json
 import math
 from pathlib import Path
 
-from .checks import (check_disjoint_groups, check_joint_limits, check_layers, check_motion, check_textures,
-                     check_weight_jumps, prepare_disjoint_groups, prepare_layers)
+from .checks import (check_disjoint_groups, check_joint_limits, check_layers, check_motion, check_sizes,
+                     check_textures, check_weight_jumps, prepare_disjoint_groups, prepare_layers)
 from .format import LIMITS, encode, loads
 from .materials import image_info, resolve
 from .math3 import cross, dot, sub
@@ -63,6 +63,7 @@ def check(model, asset_root=None, contract=None, poses=24):
     check_weight_jumps(model, cull, contract, issue)
     motion = check_poses(model, contract, issue)
     check_motion(model, cull, contract, issue)
+    sizes = dict(sizes=check_sizes(model, cull, contract, issue)) if "size_checks" in contract else {}
 
     checked = choose_poses(len(model.frames), poses)
     if "joint_limits" in contract:
@@ -132,7 +133,7 @@ def check(model, asset_root=None, contract=None, poses=24):
                 bytes=model.bytes, vertices=model.vertices, triangles=model.triangles, frames=len(model.frames),
                 joints=len(model.joints), poses_checked=len(checked), dimensions=[round(d, 4) for d in dimensions],
                 meshes=[dict(name=m.name, vertices=len(m.positions), triangles=len(m.triangles), skins=m.skins)
-                        for m in model.meshes], textures=textures, issues=issues, **motion)
+                        for m in model.meshes], textures=textures, issues=issues, **motion, **sizes)
 
 
 def inspect(path, asset_root=None, contract=None, poses=24):

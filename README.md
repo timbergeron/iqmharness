@@ -63,6 +63,7 @@ python3 -m iqmharness info game/progs/player.iqm
 `check` also accepts `--contract FILE`, a JSON object with any of:
 
 - `frames`, `skins`, `dimensions`, `dimension_tolerance`, `triangle_budget`, `max_folded`
+- [`size_checks`](docs/dimensions.md): the drawn size of a chosen pose. `dimensions` covers only the bind mesh
 - `joint_limits`: `{glob: {max_angle, max_bend, max_twist, axis}}` for parent–child swing/twist limits
 - `max_weight_jump` (and `weight_jump_ratio`): catches abrupt single-edge skinning discontinuities
 - `layers`: `[{inner, outer, margin, max_depth, max_penetrating}]` to catch cloth/skin poke-through
