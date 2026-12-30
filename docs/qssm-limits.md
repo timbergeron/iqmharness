@@ -28,3 +28,32 @@ skeletal vertex shader in QSS-M 1.7.0. Other engines differ.
 - **Positions are floats.** MD3's 1/64-unit grid, and the crease repairs it
   needs, do not apply. Animation channels have 16 bits over each channel's range.
 - Dedicated servers load positions only; hit tests still use entity boxes.
+
+## Flat marks on the ground
+
+Footprints, scorch marks and other decals can share one IQM. The lessons here
+come from the sand prints in
+[Quake Beach Volleyball](https://github.com/timbergeron/quake-beach-volleyball/blob/main/prints.py).
+The alpha and lighting rules were also read in the QSS-M source in December 2026.
+
+- **Give each mark its own quad and joint.** Every frame leaves one joint at
+  scale 1 and shrinks the others to 0.001, so `self.frame` picks the mark. One
+  model and one atlas then serve them all. At exactly 0 the check reports
+  collapsed faces. The 64-joint limit still applies, and `add_cull_bounds`
+  uses one.
+- **Set the entity's `alpha` below 1 for soft edges.** The engine finds
+  see-through skin pixels by itself only in MD3s. An IQM at full alpha draws
+  its skin's transparent pixels solid; `self.alpha = 0.99` turns blending on.
+- **Expect a model to look brighter than the floor.** QSS-M's shading
+  multiplies the light on an upward face by 1.7, and `gl_overbright_models`
+  caps the light and then doubles the result. In full sun a plain dark grey
+  skin measured 1.67 times its texture value, against about 1.13 for the sand
+  beside it. The prints use 0.68 of the sand's colour to match. Measure with a
+  skin dark enough not to clip.
+- **Do not turn a mark that has shading painted in.** Its lit side would turn
+  with it. Paint one frame per heading instead; the prints use 16.
+- **Tilt it to the slope.** For ground rising by `sx` and `sy` per unit along
+  X and Y, `angles_x = sx*57.3` and `angles_z = sy*57.3` fit an unturned mark
+  on gentle slopes.
+- **Budget the count.** 480 blended prints took the mean frame from 0.75 to
+  1.81 ms on one Apple silicon Mac.

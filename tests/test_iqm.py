@@ -221,6 +221,24 @@ class Quality(unittest.TestCase):
         report = check(loads(encode(add_cull_bounds(model))), poses=None)
         self.assertNotIn("bounds.pose", {i["code"] for i in report["issues"]})
 
+    def test_one_decal_per_frame_shares_a_model(self):
+        marks, mesh = 4, Mesh("marks", ["progs/marks"])
+        for i in range(marks):
+            first = len(mesh.positions)
+            mesh.positions += [(-2-i, 2, 0), (2+i, 2, 0), (2+i, -2, 0), (-2-i, -2, 0)]
+            mesh.normals += [(0, 0, 1)]*4
+            mesh.uv += [(i/marks, 0), ((i+1)/marks, 0), ((i+1)/marks, 1), (i/marks, 1)]
+            mesh.weights += [{i: 1}]*4
+            mesh.triangles += [(first, first+1, first+2), (first, first+2, first+3)]
+        frames = [Frame(f"mark{i}", [(*REST, 1 if i == j else .001) for j in range(marks)]) for i in range(marks)]
+        model = loads(encode(add_cull_bounds(Model([Joint(f"mark{i}") for i in range(marks)], [mesh], frames))))
+        self.assertEqual({i["code"] for i in check(model, poses=None)["issues"]}, {"texture.unchecked"})
+        for shown in range(marks):
+            points = deform(model.meshes[0], matrices(model, shown))[0]
+            for i in range(marks):
+                width = points[4*i+1][0]-points[4*i][0]
+                self.assertAlmostEqual(width, 4+2*i if i == shown else 0, delta=.02)
+
     def test_reports_inside_out_faces_joint_budget_and_missing_bounds(self):
         model = limb()
         model.meshes[0].triangles = [(a, c, b) for a, b, c in model.meshes[0].triangles]
