@@ -496,11 +496,36 @@ def check_sizes(model, cull, contract, issue):
     return results
 
 
+def check_readable_uv(model, cull, contract, issue):
+    """Lettering must not be mirrored: ``readable_uv`` lists UV boxes holding it."""
+    for box in contract.get("readable_uv", ()):
+        u0, v0, u1, v1 = box
+        found = mirrored = 0
+        for mesh in model.meshes:
+            for triangle in mesh.triangles:
+                if any(cull in mesh.weights[i] for i in triangle):
+                    continue
+                (ua, va), (ub, vb), (uc, vc) = (mesh.uv[i] for i in triangle)
+                if not all(u0 <= u <= u1 and v0 <= v <= v1 for u, v in ((ua, va), (ub, vb), (uc, vc))):
+                    continue
+                # Faces wind clockwise from outside and V runs down the image,
+                # so a face that reads correctly is clockwise there as well.
+                area = (ub-ua)*(vc-va)-(uc-ua)*(vb-va)
+                found += 1
+                mirrored += area < -1e-12
+        if not found:
+            issue("warning", "texture.readable", f"No face uses the readable UV box {list(box)}", box=list(box))
+        elif mirrored:
+            issue("error", "texture.mirrored", f"{mirrored} of {found} faces show the UV box {list(box)} mirrored",
+                  box=list(box), count=mirrored, total=found)
+
+
 def check_textures(model, resolved_paths, cull, contract, issue):
     """Check diffuse albedo headroom and UV island gutter padding."""
     max_luma = contract.get("max_p95_luma")
+    max_channel = contract.get("max_p95_channel")
     gutter_cfg = contract.get("uv_gutter")
-    if max_luma is None and not gutter_cfg:
+    if max_luma is None and max_channel is None and not gutter_cfg:
         return
     if gutter_cfg is True:
         gutter_cfg = {}
@@ -515,8 +540,8 @@ def check_textures(model, resolved_paths, cull, contract, issue):
         except (OSError, ValueError):
             continue
         uvs = uvs_by_skin.get(material, ())
-        if max_luma is not None:
-            lumas = []
+        if max_luma is not None or max_channel is not None:
+            lumas, peaks = [], []
             if uvs:
                 step = max(1, len(uvs)//4000)
                 for u, v in uvs[::step]:
@@ -524,12 +549,21 @@ def check_textures(model, resolved_paths, cull, contract, issue):
                     y = min(height-1, max(0, int((v % 1.0)*height)))
                     off = (y*width+x)*4
                     lumas.append(0.2126*rgba[off]+0.7152*rgba[off+1]+0.0722*rgba[off+2])
+                    peaks.append(max(rgba[off:off+3]))
             else:
                 step = max(1, (width*height)//4000)
                 for p in range(0, width*height, step):
                     off = p*4
                     lumas.append(0.2126*rgba[off]+0.7152*rgba[off+1]+0.0722*rgba[off+2])
-            if lumas:
+                    peaks.append(max(rgba[off:off+3]))
+            if peaks and max_channel is not None:
+                peaks.sort()
+                p95 = peaks[min(len(peaks)-1, int(len(peaks)*0.95))]
+                if p95 > max_channel:
+                    issue("warning", "texture.channel_headroom",
+                          f"95th-percentile brightest channel {p95} exceeds {max_channel} "
+                          "(risk of saturated colour clipping in direct light)", material=material, p95_channel=p95)
+            if lumas and max_luma is not None:
                 lumas.sort()
                 p95 = lumas[min(len(lumas)-1, int(len(lumas)*0.95))]
                 if p95 > max_luma:

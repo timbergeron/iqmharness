@@ -419,6 +419,30 @@ class Quality(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check(model, contract=dict(size_checks=[{**rule, "frame": "bind", "min": 19, **change}]))
 
+    def test_channel_headroom_catches_saturated_colour_that_luma_misses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_tga(root/"progs/limb.tga", 8, 8, bytes((214, 23, 47, 255))*64)
+            write_tga(root/"progs/limb_away.tga", 8, 8, bytes((152, 14, 32, 255))*64)
+            model = add_cull_bounds(limb(poses=2, bend=0, helper=True))
+            found = lambda **contract: [(i["code"], i["material"]) for i in
+                                        check(model, root, contract=contract, poses=1)["issues"]]
+            self.assertEqual(found(max_p95_luma=170), [])
+            self.assertEqual(found(max_p95_channel=170), [("texture.channel_headroom", "progs/limb")])
+
+    def test_readable_uv_rejects_mirrored_lettering(self):
+        # Clockwise seen from +X, where +Y is on the viewer's right.
+        corners = [(0, -1, 1), (0, 1, 1), (0, 1, -1), (0, -1, -1)]
+        def sign(us):
+            uv = [(us[0], 0), (us[1], 0), (us[1], .5), (us[0], .5)]
+            mesh = Mesh("sign", ["progs/sign"], corners, [(1, 0, 0)]*4, uv, [{0: 1}]*4, [(0, 1, 2), (0, 2, 3)])
+            return Model([Joint("root")], [mesh], [Frame("rest", [REST])])
+        codes = lambda model, box: {i["code"] for i in check(model, contract=dict(readable_uv=[box]))["issues"]}
+        self.assertNotIn("geometry.folded", codes(sign((0, .5)), [0, 0, .5, .5]))
+        self.assertNotIn("texture.mirrored", codes(sign((0, .5)), [0, 0, .5, .5]))
+        self.assertIn("texture.mirrored", codes(sign((.5, 0)), [0, 0, .5, .5]))
+        self.assertIn("texture.readable", codes(sign((0, .5)), [.6, .6, 1, 1]))
+
 
 if __name__ == "__main__":
     unittest.main()

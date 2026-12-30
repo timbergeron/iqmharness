@@ -6,8 +6,8 @@ import json
 import math
 from pathlib import Path
 
-from .checks import (check_disjoint_groups, check_joint_limits, check_layers, check_motion, check_sizes,
-                     check_textures, check_weight_jumps, prepare_disjoint_groups, prepare_layers)
+from .checks import (check_disjoint_groups, check_joint_limits, check_layers, check_motion, check_readable_uv,
+                     check_sizes, check_textures, check_weight_jumps, prepare_disjoint_groups, prepare_layers)
 from .format import LIMITS, encode, loads
 from .materials import image_info, resolve
 from .math3 import cross, dot, sub
@@ -60,6 +60,7 @@ def check(model, asset_root=None, contract=None, poses=24):
     else:
         check_textures(model, resolved_paths, cull, contract, issue)
 
+    check_readable_uv(model, cull, contract, issue)
     check_weight_jumps(model, cull, contract, issue)
     motion = check_poses(model, contract, issue)
     check_motion(model, cull, contract, issue)
