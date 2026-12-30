@@ -68,6 +68,7 @@ python3 -m iqmharness info game/progs/player.iqm
 - `layers`: `[{inner, outer, margin, max_depth, max_penetrating}]` to catch cloth/skin poke-through
 - `disjoint_groups`: `[(glob_a, glob_b)]` to detect self-intersection between limb or hand subtrees
 - [`pose_checks`, `plant_checks` and `transitions`](docs/motion.md) for landmark measurements, foot drift and clip joins at any sample
+- [`blend_checks`](docs/motion.md#limbs-that-shrink-between-poses): how much a limb shortens while the engine blends between two poses
 - `clips` / `max_step_deg` / `max_step_dist`: checks frame-to-frame continuity and looping wrap seams
 - `max_p95_luma`, `max_p95_channel`, `uv_gutter`: checks diffuse albedo headroom and UV-island edge bleed in TGA/PNG skins
 - `readable_uv`: `[[u0, v0, u1, v1]]` boxes holding lettering, which no face may show mirrored

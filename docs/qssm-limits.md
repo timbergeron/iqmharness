@@ -16,6 +16,14 @@ skeletal vertex shader in QSS-M 1.7.0. Other engines differ.
 - **An entity frame selects an animation**, not a pose inside one. One-frame
   animations therefore preserve MDL-style frame numbers. The engine still
   blends between consecutive frames.
+- **A blend always takes 0.1 seconds** for one-frame animations. The default
+  protocol does not send a frame's duration, so changing `nextthink` does not
+  speed it up.
+- **A new frame restarts the blend from the last frame sent**, not from the pose
+  on screen. Interrupting a blend between distant poses makes the model jump.
+- **Blending averages matrices**, one parent-relative matrix per joint, without
+  normalizing them. A limb that turns 90° in one blend is 29% shorter halfway.
+  [`blend_checks`](motion.md#limbs-that-shrink-between-poses) measures this.
 - **Skinning is linear.** Matrices are averaged, so a joint that bends or twists
   far loses volume. Put a halfway helper joint at elbows, knees, wrists and
   shoulders. A blend through one helper crosses half the angle each time.

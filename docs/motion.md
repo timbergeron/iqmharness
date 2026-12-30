@@ -2,7 +2,7 @@
 
 A volleyball pass can start and end with straight arms while the elbows buckle
 halfway through. The wrists can also line up at a clip change while the shoulders
-twist. The two checks below catch different parts of that problem.
+twist. The checks below catch different parts of that problem.
 
 Use `--contract` with `iqmharness check`, or pass the same dictionary to `check` or `export`.
 
@@ -101,6 +101,85 @@ defaults to the entire clip. Only a clip marked `"loop": true` can have
 of travel at sample 0. `max_drift` is a nonnegative 3D distance in model units.
 A `motion.plant` error gives the absolute anchor and failing frame and the drift.
 The report counts `plants` and `plant_samples`, including the anchors.
+
+## Limbs that shrink between poses
+
+Every stored pose can be right while the motion between them is wrong. QSS-M
+averages matrices over 0.1 seconds, so an arm that swings a long way in one
+update cuts across the arc and shortens. `blend_checks` repeats that arithmetic
+at the halfway point, where a single turn shrinks most.
+
+```json
+{
+  "clips": [{"name": "swing", "start": 0, "count": 17}],
+  "blend_checks": [
+    {"name": "hitting arm", "clip": "swing", "points": ["shoulder", "wrist"],
+     "advance": 1, "max_shrink": 0.03}
+  ]
+}
+```
+
+`advance` is how many poses the game moves on per update, 1 by default. A clip
+stored at 60 poses a second but sent every 0.1 seconds advances 6. `max_shrink`
+is a fraction of the shorter of the two stored distances. A looping clip also
+checks the blend from its end to its start, unless `first` or `last` is given.
+Limit the range to poses the game really shows. A `motion.blend` error names the
+worst pair of frames.
+
+The volleyball athlete shows the difference. The figures are the greatest
+shoulder-to-wrist shortening in each clip:
+
+| Clip | Stored rate | Sent every 0.1 s | Every pose sent |
+| --- | ---: | ---: | ---: |
+| Spike | 60/s | 29.8% | 0.5% |
+| Approach | 60/s | 36.1% | 1.0% |
+| Forearm pass swing | 24/s | 2.3% | 0.6% |
+
+So give fast swings and sprints a pose for every server step, and send a new
+frame each step. Each blend then covers little ground, about one step behind.
+Slow clips can stay at 24 a second with a new frame every 0.1 seconds, which
+saves poses for the 1,024 limit. When a dense clip follows an unrelated pose,
+send a frame 0.1 seconds ahead and hold it until that first blend ends.
+
+## Keep speed through a key
+
+Easing in and out between every pair of keys brings the limb to rest at each
+one. A swing then pauses at the layback and again at contact. Use a curve that
+keeps its speed through a key, and let it rest only where the motion turns or
+holds. Carry the speed across clips that join, too. Matching the joining poses
+with `transitions` does not check speed. The volleyball tests require the hand
+to reach contact at 90% or more of its top speed and to leave at a similar one.
+
+## Building footwork from motion capture
+
+The [volleyball gaits](https://github.com/timbergeron/quake-beach-volleyball/blob/v0.8.0/player_assets.py)
+started from keyed steps and were rebuilt from the
+[CMU motion capture database](https://mocap.cs.cmu.edu). What carried over:
+
+- **Check the cadence first.** The old run covered 60 units per stride, so at
+  170 units/s it took 2.8 strides a second. The captured runs took 1.25 to 1.5,
+  with strides of 2.6 to 3.1 leg lengths. A longer stride fixed the pattering
+  that no change to the pose could.
+- **Store a cycle, not a take.** Cut each take from one foot strike to the next,
+  divide lengths by leg or arm length, and average several strides and runners.
+  The run needed only 24 samples of a few curves.
+- **Let the capture drive the swing and the game drive the stance.** Fix the ball
+  of the planted foot to the ground at the entity's exact travel. Join the
+  captured swing at the same position *and* speed, or the foot snaps.
+- **Leave a flight.** Each foot was down for 27% of the run and 34% of the jog.
+  At 50% or more a run becomes a fast walk.
+- **Stay inside the leg's reach.** Inverse kinematics locks the knee when a
+  trailing foot goes too far, then pops as it returns. Ease toward full length.
+- **Land the same foot at the same phase in every gait.** A jog can then open
+  into a run mid-stride. Use separate speeds for changing up and down.
+- **Measure what a plant check misses.** A side step with no sliding still
+  brought the feet too close and locked the trailing knee. Add `pose_checks`
+  for the gap between the feet and for knee angles from the capture.
+- **Read the licence.** CMU allows commercial use and asks for an
+  acknowledgment. LAFAN1 is CC BY-NC-ND, which rules out most adapted game models.
+
+Compare the result with footage of the sport. The clean captures needed more
+lean, knee drive and bounce to look right on sand.
 
 ## Applying the checks to both hitting hands
 

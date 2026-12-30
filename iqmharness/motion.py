@@ -2,7 +2,7 @@
 """Opt-in measurements of exported landmarks and joins between named clips."""
 import math
 
-from .math3 import apply, dot, rotation_angle, rotation_product, sub, transpose
+from .math3 import apply, concat, dot, invert, mul, rotation_angle, rotation_product, sub, transpose
 from .skin import CULL_JOINT
 
 
@@ -73,14 +73,79 @@ def check_plants(model, plants, clips, loops, issue):
     return samples
 
 
+def _halfway(model, a, b, spec):
+    """Place a landmark midway through the engine's blend from pose a to pose b.
+
+    QSS-M averages each parent-relative matrix element by element, without
+    normalizing it, and then concatenates the results down the skeleton.
+    """
+    spec = {"joint": spec} if isinstance(spec, str) else spec
+    joint = [j.name for j in model.joints].index(spec["joint"])
+    point = spec.get("offset", (0, 0, 0))
+    while joint >= 0:
+        parent = model.joints[joint].parent
+        moved = []
+        for frame in (a, b):
+            pose = model.frames[frame].pose
+            local = pose[joint][:2]
+            if parent >= 0:
+                local = concat(invert(pose[parent][:2]), local)
+            moved.append(apply(local, point))
+        # Averaging two matrices and applying the result averages the points.
+        point = mul(tuple(x+y for x, y in zip(*moved)), .5)
+        joint = parent
+    return point
+
+
+def check_blends(model, rules, clips, loops, issue):
+    """Measure how much a limb shortens while the engine blends between two poses."""
+    samples = 0
+    for rule in rules:
+        name, clip = rule["name"], rule["clip"]
+        frames = clips[clip]
+        first = _index(rule, "first", frames, 0)
+        last = _index(rule, "last", frames, len(frames)-1)
+        advance, limit = rule.get("advance", 1), _limit(rule, "max_shrink")
+        if type(advance) is not int or advance < 1:
+            raise ValueError(f"{name}: advance must be a positive number of poses")
+        if not 0 <= limit <= 1:
+            raise ValueError(f"{name}: max_shrink is a fraction from 0 to 1")
+        # A whole looping clip also blends from its last poses into its first.
+        wraps = clip in loops and "first" not in rule and "last" not in rule
+        starts = range(len(frames)) if wraps else range(first, last-advance+1)
+        if not starts or advance >= len(frames):
+            raise ValueError(f"{name}: no two poses in {clip} are {advance} apart")
+        if not isinstance(rule["points"], (list, tuple)) or len(rule["points"]) != 2:
+            raise ValueError(f"{name}: expected two landmarks")
+        points = [_landmark(model, spec) for spec in rule["points"]]
+        samples += len(starts)
+        worst = None
+        for i in starts:
+            a, b = frames[i], frames[(i+advance) % len(frames)]
+            shorter = min(math.dist(*(point(f) for point in points)) for f in (a, b))
+            if shorter < 1e-9:
+                raise ValueError(f"{name}: the landmarks coincide in {clip}")
+            shrink = 1-math.dist(*(_halfway(model, a, b, spec) for spec in rule["points"]))/shorter
+            if worst is None or shrink > worst[0]:
+                worst = shrink, a, b
+        shrink, a, b = worst
+        if shrink > limit:
+            issue("error", "motion.blend",
+                  f"{name} in {clip}: blending frame {a} to {b} shortens it by {shrink:.1%}, over {limit:.1%}",
+                  rule=name, clip=clip, previous_frame=a, frame=b,
+                  frame_name=_frame_name(model, b), shrink=round(shrink, 6))
+    return samples
+
+
 def check_poses(model, contract, issue):
     """Run every requested frame, independent of mesh sampling density."""
     checks = contract.get("pose_checks", [])
     joins = contract.get("transitions", [])
     plants = contract.get("plant_checks", [])
-    if not all(isinstance(group, (list, tuple)) for group in (checks, joins, plants)):
-        raise ValueError("pose_checks, transitions and plant_checks must be lists")
-    if not checks and not joins and not plants:
+    blends = contract.get("blend_checks", [])
+    if not all(isinstance(group, (list, tuple)) for group in (checks, joins, plants, blends)):
+        raise ValueError("pose_checks, transitions, plant_checks and blend_checks must be lists")
+    if not checks and not joins and not plants and not blends:
         return {}
     clips, loops = {}, set()
     for clip in contract["clips"]:
@@ -147,6 +212,8 @@ def check_poses(model, contract, issue):
     counts = dict(rules=len(checks), measurements=measurements, transitions=len(joins))
     if plants:
         counts.update(plants=len(plants), plant_samples=check_plants(model, plants, clips, loops, issue))
+    if blends:
+        counts.update(blends=len(blends), blend_samples=check_blends(model, blends, clips, loops, issue))
     return dict(motion_checks=counts)
 
 
