@@ -33,6 +33,8 @@ python3 -m pip install -e .
 ```
 
 A project may also keep this checkout beside its own and add it to `sys.path`.
+A Git worktree of that project usually sits elsewhere, so the relative lookup
+fails there. Set `PYTHONPATH` to this checkout or use the install above.
 
 ## Use
 
@@ -67,7 +69,10 @@ python3 -m iqmharness info game/progs/player.iqm
 - `disjoint_groups`: `[(glob_a, glob_b)]` to detect self-intersection between limb or hand subtrees
 - [`pose_checks`, `plant_checks` and `transitions`](docs/motion.md) for landmark measurements, foot drift and clip joins at any sample
 - `clips` / `max_step_deg` / `max_step_dist`: checks frame-to-frame continuity and looping wrap seams
-- `max_p95_luma`, `uv_gutter`: checks diffuse albedo headroom and UV-island edge bleed in TGA/PNG skins
+- `max_p95_luma`, `max_p95_channel`, `uv_gutter`: checks diffuse albedo headroom and UV-island edge bleed in TGA/PNG skins
+- `readable_uv`: `[[u0, v0, u1, v1]]` boxes holding lettering, which no face may show mirrored
+
+[Skins and lettering](docs/skins.md) explains how to choose these values.
 
 Read [the QSS-M limits](docs/qssm-limits.md) before planning a skeleton.
 
