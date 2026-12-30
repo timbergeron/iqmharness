@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 
+from . import demo
 from .format import load
 from .quality import inspect, save_json
 
@@ -11,6 +12,8 @@ from .quality import inspect, save_json
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="iqmharness", description="Inspect skeletal IQM assets for QSS-M")
     commands = parser.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("demo", help="Export and validate a two-pose flag with a generated skin")
+    p.add_argument("--output", type=Path, help="Keep the example in a new game directory")
     p = commands.add_parser("check", help="Validate structure, skinning, bounds and textures")
     p.add_argument("model", type=Path)
     p.add_argument("--asset-root", type=Path, help="Game root containing the textures")
@@ -23,6 +26,9 @@ def main(argv=None):
     p.add_argument("model", type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.command == "demo":
+            demo.run(args.output)
+            return 0
         if args.command == "info":
             model = load(args.model)
             print(f"{args.model.name}: {model.bytes} bytes, {len(model.joints)} joints, {len(model.frames)} poses")

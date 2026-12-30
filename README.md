@@ -26,6 +26,29 @@ fits 992 poses and four kit choices in a 2.5 MB IQM per handedness. The earlier
   and skeletons too large for the GPU path. A rejected export never replaces a
   good file.
 
+## Try your first export
+
+From the checkout root, run this with Python 3.10 or newer. You can skip
+installation and use the generated example without game files.
+
+```sh
+python3 -m iqmharness demo
+```
+
+The [example](iqmharness/demo.py) writes a two-color skin and an IQM flag
+in a temporary directory. It reads back the encoded model and checks both
+poses and the texture. Expect `PASS flag.iqm` on success.
+
+To inspect the files yourself, choose a new directory. The demo refuses
+to overwrite an existing one. The asset root is the directory containing
+`progs/`.
+
+```sh
+python3 -m iqmharness demo --output build/first-game
+python3 -m iqmharness info build/first-game/progs/flag.iqm
+python3 -m iqmharness check build/first-game/progs/flag.iqm --asset-root build/first-game --strict --all-poses
+```
+
 ## Install
 
 ```sh
